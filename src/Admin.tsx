@@ -30,7 +30,7 @@ interface LogItem {
     target: string;
 }
 
-const Admin: React.FC<AdminProps> = ({ onNavigateHome }) => {
+const Admin: React.FC<AdminProps> = () => {
     const [title, setTitle] = useState('');
     const [image, setImage] = useState<File | null>(null);
     const [loading, setLoading] = useState(false);
@@ -200,7 +200,7 @@ const Admin: React.FC<AdminProps> = ({ onNavigateHome }) => {
         }
     };
 
-    const handleDelete = async (id: number, imageUrl: string, title: string) => {
+    const handleDelete = async (id: number, title: string) => {
         if (!confirm('Tem a certeza que quer apagar esta imagem?')) return;
 
         // 1. Tentar apagar da tabela (As Policies do Supabase vão impedir se não for permitido)
@@ -403,7 +403,7 @@ const Admin: React.FC<AdminProps> = ({ onNavigateHome }) => {
                                     <div className="delete-overlay">
                                         <button 
                                             className="delete-btn"
-                                            onClick={() => handleDelete(img.id, img.image_url, img.title)}
+                                            onClick={() => handleDelete(img.id, img.title)}
                                             title="Apagar imagem"
                                         >
                                             <i className="fa-solid fa-trash"></i>

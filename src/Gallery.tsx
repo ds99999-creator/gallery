@@ -83,7 +83,6 @@ const CardNav: React.FC<CardNavProps> = ({
     onNavigateHome,
     onSearch
 }) => {
-    const [isHamburgerOpen, setIsHamburgerOpen] = useState(false);
     const [isExpanded, setIsExpanded] = useState(false);
     const [searchOpen, setSearchOpen] = useState(false);
     
@@ -132,11 +131,9 @@ const CardNav: React.FC<CardNavProps> = ({
         if (!tl) return;
 
         if (!isExpanded) {
-            setIsHamburgerOpen(true);
             setIsExpanded(true);
             tl.play();
         } else {
-            setIsHamburgerOpen(false);
             tl.eventCallback("onReverseComplete", () => setIsExpanded(false)).reverse();
         }
     };
