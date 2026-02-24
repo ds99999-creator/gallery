@@ -1,7 +1,11 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { createClient } from '@supabase/supabase-js';
-import { supabase, supabaseUrl, supabaseKey } from './supabaseClient';
+import { supabase } from './supabaseClient';
 import './styles/Admin.css';
+import * as faceapi from '@vladmandic/face-api';
+
+const supabaseUrl = import.meta.env.VITE_SUPABASE_URL || 'https://tlzqxmzexdjpflhwcidu.supabase.co';
+const supabaseKey = import.meta.env.VITE_SUPABASE_ANON_KEY || 'sb_publishable_wvbA31DznagMRAuO5KFquA_C9Ih0tIi';
 
 interface AdminProps {
     onNavigateHome: () => void;
@@ -47,6 +51,7 @@ const Admin: React.FC<AdminProps> = () => {
     const [logs, setLogs] = useState<LogItem[]>([]);
     const [newEmail, setNewEmail] = useState('');
     const [newPassword, setNewPassword] = useState('');
+    const [modelsLoaded, setModelsLoaded] = useState(false);
 
     // Carregar imagens e role ao iniciar
     useEffect(() => {
@@ -54,7 +59,23 @@ const Admin: React.FC<AdminProps> = () => {
         checkUserRole();
         fetchTeam();
         fetchLogs();
+        loadAIModels();
     }, []);
+
+    const loadAIModels = async () => {
+        try {
+            // Carrega os modelos de uma CDN pública (pode ser lento na primeira vez)
+            const MODEL_URL = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api/model/';
+            await Promise.all([
+                faceapi.nets.tinyFaceDetector.loadFromUri(MODEL_URL),
+                faceapi.nets.ageGenderNet.loadFromUri(MODEL_URL)
+            ]);
+            setModelsLoaded(true);
+            console.log("IA: Modelos carregados com sucesso");
+        } catch (err) {
+            console.error("IA: Erro ao carregar modelos", err);
+        }
+    };
 
     // Fechar menu ao clicar fora
     useEffect(() => {
@@ -163,6 +184,37 @@ const Admin: React.FC<AdminProps> = () => {
         setLoading(true);
 
         try {
+            // 0. Análise de IA (Deteção de Pessoas e Género)
+            let detectedTags: string[] = [];
+            if (modelsLoaded && image) {
+                try {
+                    // Criar elemento de imagem temporário para a IA ler
+                    const img = document.createElement('img');
+                    img.src = URL.createObjectURL(image);
+                    await new Promise<void>((resolve) => { img.onload = () => resolve(); });
+
+                    // Detetar rostos e género
+                    const detections = await faceapi.detectAllFaces(img, new faceapi.TinyFaceDetectorOptions()).withAgeAndGender();
+                    
+                    if (detections.length > 0) {
+                        detectedTags.push('pessoa'); // Se detetou rosto, é pessoa
+                        
+                        detections.forEach(d => {
+                            // Se a certeza for maior que 60%
+                            if (d.genderProbability > 0.6) {
+                                const genderTag = d.gender === 'male' ? 'homem' : 'mulher';
+                                detectedTags.push(genderTag);
+                                console.log(`IA Detetou: ${genderTag} (${(d.genderProbability * 100).toFixed(0)}% certeza)`);
+                            }
+                        });
+                    }
+                    // Remover duplicados (ex: 2 homens na foto)
+                    detectedTags = [...new Set(detectedTags)];
+                } catch (aiErr) {
+                    console.error("Erro na análise de IA:", aiErr);
+                }
+            }
+
             // 1. Upload da Imagem para o Storage
             const fileExt = image.name.split('.').pop();
             const fileName = `${Date.now()}.${fileExt}`;
@@ -181,7 +233,7 @@ const Admin: React.FC<AdminProps> = () => {
             const { error: dbError } = await supabase
                 .from('gallery')
                 .insert([
-                    { title, image_url: publicUrl }
+                    { title, image_url: publicUrl, tags: detectedTags }
                 ]);
 
             if (dbError) throw dbError;
@@ -200,7 +252,7 @@ const Admin: React.FC<AdminProps> = () => {
         }
     };
 
-    const handleDelete = async (id: number, title: string) => {
+    const handleDelete = async (id: number, title: string, imageUrl: string) => {
         if (!confirm('Tem a certeza que quer apagar esta imagem?')) return;
 
         // 1. Tentar apagar da tabela (As Policies do Supabase vão impedir se não for permitido)
@@ -209,8 +261,25 @@ const Admin: React.FC<AdminProps> = () => {
         if (error) {
             alert('Erro: Você não tem permissão para apagar esta imagem.');
         } else {
-            // Opcional: Apagar do Storage também (seria ideal, mas requer extra logic para extrair o nome do arquivo)
-            
+            // 2. Apagar do Storage
+            try {
+                // Extrai o nome do ficheiro, remove query params (ex: ?t=123) e descodifica (ex: %20 -> espaço)
+                const rawFileName = imageUrl.split('/').pop()?.split('?')[0];
+                
+                if (rawFileName) {
+                    const fileName = decodeURIComponent(rawFileName);
+                    const { error: storageError } = await supabase.storage
+                        .from('images')
+                        .remove([fileName]);
+
+                    if (storageError) {
+                        console.error('Erro ao apagar do storage:', storageError);
+                        alert('Aviso: Imagem removida da lista, mas erro ao apagar ficheiro físico: ' + storageError.message);
+                    }
+                }
+            } catch (err) {
+                console.error('Erro ao processar remoção do ficheiro:', err);
+            }
             // Registar no Log
             await supabase.from('activity_logs').insert([{
                 user_id: userId,
@@ -349,6 +418,11 @@ const Admin: React.FC<AdminProps> = () => {
                 <div className="upload-section">
                     <h3 style={{ marginBottom: '20px' }}><i className="fa-solid fa-cloud-arrow-up"></i> Upload</h3>
                     <form onSubmit={handleSubmit}>
+                        {!modelsLoaded && (
+                            <div style={{ padding: '10px', background: '#fff3cd', color: '#856404', borderRadius: '4px', marginBottom: '15px', fontSize: '0.9rem' }}>
+                                <i className="fa-solid fa-spinner fa-spin"></i> A carregar inteligência artificial...
+                            </div>
+                        )}
                         <div className="form-group">
                             <label>Título da Imagem</label>
                             <input 
@@ -403,7 +477,7 @@ const Admin: React.FC<AdminProps> = () => {
                                     <div className="delete-overlay">
                                         <button 
                                             className="delete-btn"
-                                            onClick={() => handleDelete(img.id, img.title)}
+                                            onClick={() => handleDelete(img.id, img.title, img.image_url)}
                                             title="Apagar imagem"
                                         >
                                             <i className="fa-solid fa-trash"></i>

@@ -12,6 +12,7 @@ interface ImageItem {
     created_at: string;
     width?: number;  // Necessário para Masonry
     height?: number; // Necessário para Masonry
+    tags?: string[]; // Etiquetas da IA
 }
 
 interface NavLink {
@@ -336,7 +337,12 @@ const Gallery: React.FC<GalleryProps> = ({ onNavigateHome }) => {
 
     // Filtragem e Ordenação
     const filteredImages = images
-        .filter(img => img.title.toLowerCase().includes(searchTerm.toLowerCase()))
+        .filter(img => {
+            const term = searchTerm.toLowerCase();
+            const titleMatch = img.title.toLowerCase().includes(term);
+            const tagsMatch = img.tags && img.tags.some(tag => tag.toLowerCase().includes(term));
+            return titleMatch || tagsMatch;
+        })
         .sort((a, b) => {
             if (sortBy === 'popular') return (b.likes_count || 0) - (a.likes_count || 0);
             return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
